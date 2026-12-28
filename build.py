@@ -2,7 +2,7 @@
 import datetime, html, json, pathlib, re
 from collections import defaultdict
 
-VERSION = "1.12.1"
+VERSION = "1.12.2"
 UPDATED = "November 2026"
 
 ROOT = pathlib.Path(__file__).parent
@@ -43,7 +43,7 @@ def icon(name, color):
 
 def hero():
     links = "".join(f'<a class="pill" href="{e(l["url"])}" target="_blank" rel="noopener">{icon(l["icon"], l["color"])}{e(l["label"])}</a>' for l in P["links"])
-    stats = "".join(f'<div class="stat"><span class="n">{e(s["n"])}</span><span class="l">{e(s["label"])}</span></div>' for s in P["stats"])
+    stats = "".join(f'<div class="stat"><span class="n">{e(s["n"])}</span><span class="l">{e(s["label"]).replace(chr(10), "<br>")}</span></div>' for s in P["stats"])
     return f"""
 <header class="hero">
   <img class="photo" src="{e(P['photo'])}" alt="Portrait of {e(P['name'])}" width="800" height="670">

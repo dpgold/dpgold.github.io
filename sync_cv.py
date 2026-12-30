@@ -2,6 +2,7 @@
 
     py sync_cv.py           show what would change, write nothing
     py sync_cv.py --apply   write data/cv.json, data/grants.json, data/opeds.json and Goldman-CV.pdf
+    py sync_cv.py --publish the monthly run: if anything changed, apply, bump the version, build, commit and push
 
 Source: last night's DirDash backup (private repo dpgold/dirdash-backups), so an edit made in
 DirDash today shows up tomorrow. The PDF is laid out by DirDash's own print code (../dg-dirdash/cv.js).
@@ -13,7 +14,10 @@ ROOT = pathlib.Path(__file__).parent
 DATA = ROOT / "data"
 DIRDASH = ROOT.parent / "dg-dirdash"
 BACKUP = "repos/dpgold/dirdash-backups/contents/dirdash-auto-site-backup-netlify-data.json"
-APPLY = "--apply" in sys.argv
+PUBLISH = "--publish" in sys.argv
+APPLY = PUBLISH or "--apply" in sys.argv
+MAX_REMOVED = 10                          # more CV entries than this vanishing at once is a fault, not an edit
+CHANGES = []
 
 # Entries held back from the public copy, by DirDash entry id. This repo is public: do not describe them here.
 HOLD = {"nmxxlhs7eznyn"}
@@ -24,6 +28,11 @@ NOT_OPEDS = re.compile(r"Authors Reply|^Response to|^Review of|revisited|^Survey
 norm = lambda s: re.sub(r"[^a-z0-9]", "", str(s or "").lower())
 like = lambda a, b: difflib.SequenceMatcher(None, norm(a), norm(b)).ratio()
 dollars = lambda s: int(re.sub(r"\D", "", s or "") or 0)
+
+
+def note(line):
+    CHANGES.append(line)
+    print("  " + line)
 
 
 def leaves(cv):
@@ -86,10 +95,10 @@ def cv_changes(old, new):
     name = lambda e: " ".join(str(e.get(k, "")) for k in ("years", "year", "title", "text", "name")).strip()[:110]
     a = {(s["id"], e["id"]): e for s in leaves(old) for e in s["entries"]}
     b = {(s["id"], e["id"]): e for s in leaves(new) for e in s["entries"]}
-    for k in b.keys() - a.keys(): print(f"  CV added   [{k[0]}] {name(b[k])}")
-    for k in a.keys() - b.keys(): print(f"  CV removed [{k[0]}] {name(a[k])}")
+    for k in b.keys() - a.keys(): note(f"CV added   [{k[0]}] {name(b[k])}")
+    for k in a.keys() - b.keys(): note(f"CV removed [{k[0]}] {name(a[k])}")
     for k in a.keys() & b.keys():
-        if key(a[k]) != key(b[k]): print(f"  CV changed [{k[0]}] {name(b[k])}")
+        if key(a[k]) != key(b[k]): note(f"CV changed [{k[0]}] {name(b[k])}")
 
 
 def sync_grants(cv, G):
@@ -104,7 +113,7 @@ def sync_grants(cv, G):
         new = dict(cv_id=e["id"], years=e["years"].replace("-", "–"), amount=dollars(e["amount"]),
                    role="Co-PI" if e.get("role") == "Co-PI" else "")
         diff = [f"{k} {g.get(k) or '-'} → {v or '-'}" for k, v in new.items() if k != "cv_id" and g.get(k) != v]
-        if diff: print(f'  GRANT {g["title"][:55]}: {"; ".join(diff)}')
+        if diff: note(f'GRANT {g["title"][:55]}: {"; ".join(diff)}')
         g.update(new)
     for e in src:
         amt = dollars(e["amount"])
@@ -114,7 +123,7 @@ def sync_grants(cv, G):
         fed = bool(re.search(r"National Institute|National Cancer|NIH|Medicare|Healthcare Research|Science Foundation", sp))
         G.append(dict(years=e["years"].replace("-", "–"), title=e["title"], sponsor=sp, amount=amt,
                       role="Co-PI" if e.get("role") == "Co-PI" else "", federal=fed, cv_id=e["id"]))
-        print(f'  GRANT added: {e["title"][:70]} | {sp} | ${amt:,} | {"Federal" if fed else "Non-Federal"}')
+        note(f'GRANT added: {e["title"][:70]} | {sp} | ${amt:,} | {"Federal" if fed else "Non-Federal"}')
     G.sort(key=lambda g: (-int(g["years"][:4]), -g["amount"]))
     return G
 
@@ -131,7 +140,7 @@ def sync_opeds(cv, O):
                  url=e.get("url", ""), id=max(x["id"] for x in O) + 1)
         at = next((i for i, x in enumerate(O) if x["year"] < when.year or (x["year"] == when.year and when_of(x) < when)), len(O))
         O.insert(at, o)
-        print(f'  OP-ED added: {o["date"]} | {o["outlet"]} | {t[:80]}')
+        note(f'OP-ED added: {o["date"]} | {o["outlet"]} | {t[:80]}')
     return O
 
 
@@ -173,14 +182,44 @@ def make_pdf(cv, out):
 load = lambda n: json.loads((DATA / n).read_text(encoding="utf-8")) if (DATA / n).exists() else None
 save = lambda n, d: (DATA / n).write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
+def git(*a):
+    return subprocess.run(["git", "-C", str(ROOT), *a], capture_output=True, text=True, encoding="utf-8", check=True).stdout.strip()
+
+
+def publish():
+    b = ROOT / "build.py"
+    t = b.read_text(encoding="utf-8")
+    major, minor, patch = map(int, re.search(r'VERSION = "(\d+)\.(\d+)\.(\d+)"', t).groups())
+    ver = f"{major}.{minor}.{patch + 1}"
+    t = re.sub(r'VERSION = "[\d.]+"', f'VERSION = "{ver}"', t, count=1)
+    t = re.sub(r'(?m)^UPDATED = "[^"]+"', f'UPDATED = "{datetime.date.today():%B %Y}"', t, count=1)
+    b.write_text(t, encoding="utf-8")
+    subprocess.run([sys.executable, "-X", "utf8", str(b)], check=True)
+    git("add", "-A")
+    git("commit", "-q", "-m", f"Monthly CV refresh from DirDash (v{ver})")
+    git("push", "-q")
+    print(f"PUBLISHED v{ver} with {len(CHANGES)} change(s)")
+
+
+if PUBLISH:
+    if git("status", "--porcelain"): sys.exit("STOPPED: the site folder has uncommitted changes")
+    git("pull", "-q", "--ff-only")
+    subprocess.run(["git", "-C", str(DIRDASH), "pull", "-q", "--ff-only"], check=True)
+
 cv = public_copy(fetch())
 print("DirDash CV last edited", cv.get("updatedAt", "?")[:10])
 cv_changes(load("cv.json"), cv)
 grants = sync_grants(cv, load("grants.json"))
 opeds = sync_opeds(cv, load("opeds.json"))
-if APPLY:
+removed = sum(c.startswith("CV removed") for c in CHANGES)
+if removed > MAX_REMOVED:
+    sys.exit(f"STOPPED: {removed} CV entries would disappear. Nothing written.")
+if PUBLISH and not CHANGES:
+    print("NO CHANGES since the last refresh. Nothing published.")
+elif APPLY:
     make_pdf(cv, ROOT / "Goldman-CV.pdf")
     save("cv.json", cv); save("grants.json", grants); save("opeds.json", opeds)
-    print("Written. Next: bump VERSION in build.py, py build.py, check, commit, push.")
+    if PUBLISH: publish()
+    else: print("Written. Next: bump VERSION in build.py, py build.py, check, commit, push.")
 else:
     print("Nothing written. Add --apply to write.")

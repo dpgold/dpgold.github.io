@@ -2,7 +2,7 @@
 
     py sync_cv.py           show what would change, write nothing
     py sync_cv.py --apply   write data/cv.json, data/grants.json, data/opeds.json and Goldman-CV.pdf
-    py sync_cv.py --publish the monthly run: if anything changed, apply, bump the version, build, commit and push
+    py sync_cv.py --publish by hand, only when Dana asks (never scheduled): if anything changed, apply, bump the version, build, commit and push
     py sync_cv.py --incoming DirDash's "Refresh GitHub CV" button (runs in .github/workflows/cv-refresh.yml): publish
                             incoming/cv.json, the cleaned CV and its print page that DirDash sent, then delete it
 
@@ -208,7 +208,7 @@ def publish():
     b.write_text(t, encoding="utf-8")
     subprocess.run([sys.executable, "-X", "utf8", str(b)], check=True)
     git("add", "-A")
-    git("commit", "-q", "-m", f"{'CV refresh from the DirDash button' if BUTTON else 'Monthly CV refresh from DirDash'} (v{ver})")
+    git("commit", "-q", "-m", f"{'CV refresh from the DirDash button' if BUTTON else 'CV refresh from the DirDash backup'} (v{ver})")
     git("push", "-q")
     print(f"PUBLISHED v{ver} with {len(CHANGES)} change(s)")
 

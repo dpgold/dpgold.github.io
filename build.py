@@ -2,8 +2,9 @@
 import datetime, html, json, pathlib, re
 from collections import defaultdict
 
-VERSION = "1.12.2"
-UPDATED = "November 2026"
+VERSION = "1.13.0"
+UPDATED = "December 2026"
+COUNTS_AS_OF = "November 2026"   # citation counts and h-index were last looked up then
 
 ROOT = pathlib.Path(__file__).parent
 load = lambda n: json.loads((ROOT / "data" / n).read_text(encoding="utf-8"))
@@ -56,7 +57,7 @@ def hero():
   </div>
 </header>
 <div class="stats">{stats}</div>
-<p class="note statsrc">Citations and h-index from <a href="https://scholar.google.com/citations?user=E3XmWfEAAAAJ&amp;hl=en" target="_blank" rel="noopener">Google Scholar</a>, {UPDATED}.</p>"""
+<p class="note statsrc">Citations and h-index from <a href="https://scholar.google.com/citations?user=E3XmWfEAAAAJ&amp;hl=en" target="_blank" rel="noopener">Google Scholar</a>, {COUNTS_AS_OF}.</p>"""
 
 
 def about():
@@ -106,7 +107,7 @@ and <a href="https://orcid.org/0000-0001-8498-6396" target="_blank" rel="noopene
 <div class="controls"><div class="chips" role="group" aria-label="Filter by theme">{chips}</div>
 <label class="sort">Sort <select id="pubsort"><option value="cites">Most cited</option><option value="year">Newest</option></select></label></div>
 <ol class="pubs" id="publist">{''.join(items)}</ol>
-<p class="note">Citation counts from OpenAlex ({UPDATED}); Google Scholar counts run higher.</p>
+<p class="note">Citation counts from OpenAlex ({COUNTS_AS_OF}); Google Scholar counts run higher.</p>
 <h2 class="sub">Books &amp; chapters</h2><ul class="pubs books">{books}</ul></section>"""
 
 
@@ -191,7 +192,7 @@ def disclosures():
 
 def cv():
     return ('<section id="cv"><h2>Curriculum vitae</h2>'
-            '<p class="lede">Full CV, updated October 2026. <a class="pill dl" href="Goldman-CV.pdf" download>Download PDF</a></p>'
+            f'<p class="lede">Full CV, updated {UPDATED}. <a class="pill dl" href="Goldman-CV.pdf" download>Download PDF</a></p>'
             '<object class="cvframe" data="Goldman-CV.pdf" type="application/pdf">'
             '<p>Your browser can’t show the PDF here. <a href="Goldman-CV.pdf">Open the CV</a>.</p></object></section>')
 

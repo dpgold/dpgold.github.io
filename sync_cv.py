@@ -3,6 +3,8 @@
     py sync_cv.py           show what would change, write nothing
     py sync_cv.py --apply   write data/cv.json, data/grants.json, data/opeds.json and Goldman-CV.pdf
     py sync_cv.py --publish the monthly run: if anything changed, apply, bump the version, build, commit and push
+    py sync_cv.py --incoming DirDash's "Refresh GitHub CV" button (runs in .github/workflows/cv-refresh.yml): publish
+                            incoming/cv.json, the cleaned CV and its print page that DirDash sent, then delete it
 
 Source: last night's DirDash backup (private repo dpgold/dirdash-backups), so an edit made in
 DirDash today shows up tomorrow. The PDF is laid out by DirDash's own print code (../dg-dirdash/cv.js).
@@ -14,7 +16,9 @@ ROOT = pathlib.Path(__file__).parent
 DATA = ROOT / "data"
 DIRDASH = ROOT.parent / "dg-dirdash"
 BACKUP = "repos/dpgold/dirdash-backups/contents/dirdash-auto-site-backup-netlify-data.json"
-PUBLISH = "--publish" in sys.argv
+INCOMING = ROOT / "incoming" / "cv.json"
+BUTTON = "--incoming" in sys.argv
+PUBLISH = BUTTON or "--publish" in sys.argv
 APPLY = PUBLISH or "--apply" in sys.argv
 MAX_REMOVED = 10                          # more CV entries than this vanishing at once is a fault, not an edit
 CHANGES = []
@@ -151,23 +155,30 @@ def when_of(o):
     return datetime.datetime(o["year"], 1, 1)
 
 
-def make_pdf(cv, out):
+def print_page(cv, tmp):
     # Run DirDash's cv.js with our document in place of the one it would load, and take its print HTML.
     js = (DIRDASH / "cv.js").read_text(encoding="utf-8")
     slot = "let cv = null;"
     if slot not in js: sys.exit("dg-dirdash/cv.js has changed: cannot find where to put the document")
+    (tmp / "cv.json").write_text(json.dumps(cv, ensure_ascii=False), encoding="utf-8")
+    ids = [s["id"] for s in cv["sections"]] + [s["id"] for s in leaves(cv)]
+    (tmp / "run.js").write_text(
+        "const fs=require('fs');globalThis.window=globalThis;"
+        "globalThis.localStorage={getItem:()=>null,setItem(){}};\n"
+        f"globalThis.__CV=JSON.parse(fs.readFileSync({json.dumps(str(tmp / 'cv.json'))},'utf8'));\n"
+        + js.replace(slot, "let cv = globalThis.__CV;", 1) +
+        f"\nfs.writeFileSync({json.dumps(str(tmp / 'out.html'))},window.cvDebug.buildPrintHtml(new Set({json.dumps(ids)})));",
+        encoding="utf-8")
+    subprocess.run(["node", str(tmp / "run.js")], check=True)
+    return (tmp / "out.html").read_text(encoding="utf-8")
+
+
+def make_pdf(cv, out, page=None):
+    """Print the CV to `out`. Returns the date printed at its top, which the CV tab repeats."""
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
         tmp = pathlib.Path(tmp)
-        (tmp / "cv.json").write_text(json.dumps(cv, ensure_ascii=False), encoding="utf-8")
-        ids = [s["id"] for s in cv["sections"]] + [s["id"] for s in leaves(cv)]
-        (tmp / "run.js").write_text(
-            "const fs=require('fs');globalThis.window=globalThis;"
-            "globalThis.localStorage={getItem:()=>null,setItem(){}};\n"
-            f"globalThis.__CV=JSON.parse(fs.readFileSync({json.dumps(str(tmp / 'cv.json'))},'utf8'));\n"
-            + js.replace(slot, "let cv = globalThis.__CV;", 1) +
-            f"\nfs.writeFileSync({json.dumps(str(tmp / 'cv.html'))},window.cvDebug.buildPrintHtml(new Set({json.dumps(ids)})));",
-            encoding="utf-8")
-        subprocess.run(["node", str(tmp / "run.js")], check=True)
+        page = page or print_page(cv, tmp)
+        (tmp / "cv.html").write_text(page, encoding="utf-8")
         browser = next(p for p in (r"C:\Program Files\Google\Chrome\Application\chrome.exe",
                                    r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe") if os.path.exists(p))
         pdf = tmp / "cv.pdf"
@@ -177,6 +188,7 @@ def make_pdf(cv, out):
             if pdf.exists() and pdf.stat().st_size: break
             time.sleep(0.5)
         out.write_bytes(pdf.read_bytes())
+    return re.search(r"Curriculum Vitae · ([A-Z][a-z]+ \d{4})<", page).group(1)
 
 
 load = lambda n: json.loads((DATA / n).read_text(encoding="utf-8")) if (DATA / n).exists() else None
@@ -196,17 +208,23 @@ def publish():
     b.write_text(t, encoding="utf-8")
     subprocess.run([sys.executable, "-X", "utf8", str(b)], check=True)
     git("add", "-A")
-    git("commit", "-q", "-m", f"Monthly CV refresh from DirDash (v{ver})")
+    git("commit", "-q", "-m", f"{'CV refresh from the DirDash button' if BUTTON else 'Monthly CV refresh from DirDash'} (v{ver})")
     git("push", "-q")
     print(f"PUBLISHED v{ver} with {len(CHANGES)} change(s)")
 
 
-if PUBLISH:
+if PUBLISH and not BUTTON:
     if git("status", "--porcelain"): sys.exit("STOPPED: the site folder has uncommitted changes")
     git("pull", "-q", "--ff-only")
     subprocess.run(["git", "-C", str(DIRDASH), "pull", "-q", "--ff-only"], check=True)
 
-cv = public_copy(fetch())
+page = None
+if BUTTON:
+    sent = json.loads(INCOMING.read_text(encoding="utf-8"))
+    cv, page = public_copy(sent["cv"]), sent["html"]
+    if re.search(r"mailto:|[\w.+-]+@[\w-]+\.\w+|cv-tbd\">", page): sys.exit("STOPPED: the print page is not clean")
+else:
+    cv = public_copy(fetch())
 print("DirDash CV last edited", cv.get("updatedAt", "?")[:10])
 cv_changes(load("cv.json"), cv)
 grants = sync_grants(cv, load("grants.json"))
@@ -214,10 +232,11 @@ opeds = sync_opeds(cv, load("opeds.json"))
 removed = sum(c.startswith("CV removed") for c in CHANGES)
 if removed > MAX_REMOVED:
     sys.exit(f"STOPPED: {removed} CV entries would disappear. Nothing written.")
-if PUBLISH and not CHANGES:
+if PUBLISH and not CHANGES and not BUTTON:
     print("NO CHANGES since the last refresh. Nothing published.")
 elif APPLY:
-    make_pdf(cv, ROOT / "Goldman-CV.pdf")
+    cv["pdfDate"] = make_pdf(cv, ROOT / "Goldman-CV.pdf", page)
+    if BUTTON: INCOMING.unlink()
     save("cv.json", cv); save("grants.json", grants); save("opeds.json", opeds)
     if PUBLISH: publish()
     else: print("Written. Next: bump VERSION in build.py, py build.py, check, commit, push.")

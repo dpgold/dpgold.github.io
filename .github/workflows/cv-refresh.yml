@@ -1,0 +1,27 @@
+# DirDash's "Refresh GitHub CV" button commits incoming/cv.json here. This turns it into the
+# PDF, Grants and Op-eds, and publishes. Windows because the CV is set in Georgia.
+name: CV refresh
+on:
+  push:
+    branches: [main]
+    paths: ['incoming/cv.json']
+permissions:
+  contents: write
+  pages: write
+concurrency: cv-refresh
+jobs:
+  refresh:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: main }
+      - name: Publish the CV
+        shell: bash
+        env: { PYTHONUTF8: '1', GH_TOKEN: '${{ github.token }}' }
+        run: |
+          test -f incoming/cv.json || { echo "Already handled by an earlier run"; exit 0; }
+          git config user.name "CV refresh"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          python sync_cv.py --incoming
+          gh api -X POST "repos/$GITHUB_REPOSITORY/pages/builds" || true

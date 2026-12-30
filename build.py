@@ -2,7 +2,7 @@
 import datetime, html, json, pathlib, re
 from collections import defaultdict
 
-VERSION = "1.13.0"
+VERSION = "1.13.1"
 UPDATED = "December 2026"
 COUNTS_AS_OF = "November 2026"   # citation counts and h-index were last looked up then
 
@@ -192,8 +192,8 @@ def disclosures():
 
 def cv():
     return ('<section id="cv"><h2>Curriculum vitae</h2>'
-            f'<p class="lede">Full CV, updated {UPDATED}. <a class="pill dl" href="Goldman-CV.pdf" download>Download PDF</a></p>'
-            '<object class="cvframe" data="Goldman-CV.pdf" type="application/pdf">'
+            f'<p class="lede">Full CV, updated {load("cv.json")["pdfDate"]}. <a class="pill dl" href="Goldman-CV.pdf?v={VERSION}" download="Goldman-CV.pdf">Download PDF</a></p>'
+            f'<object class="cvframe" data="Goldman-CV.pdf?v={VERSION}" type="application/pdf">'
             '<p>Your browser can’t show the PDF here. <a href="Goldman-CV.pdf">Open the CV</a>.</p></object></section>')
 
 

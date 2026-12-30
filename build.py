@@ -2,7 +2,7 @@
 import datetime, html, json, pathlib, re
 from collections import defaultdict
 
-VERSION = "1.13.1"
+VERSION = "1.13.2"
 UPDATED = "December 2026"
 COUNTS_AS_OF = "November 2026"   # citation counts and h-index were last looked up then
 
